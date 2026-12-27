@@ -4,27 +4,24 @@
 
 let animationId       = null;
 let simulationRunning = false;
-let isFirstStart      = true; 
+let isFirstStart      = true;
 
 let activeModel       = 'sir-model';
 let activeView        = 'agent-view';
 let activeSimulationParams = null; 
 
-let sirTheory  = { S: [], I: [], R: [], time: [] };
 let sirAgents  = [];
-let sirTick    = 0;
-
 let abmAgents  = [];
-let abmTick    = 0;
+let simTick    = 0;
 
 let liveDataHistory = [];
 
 const FPS         = 60;
 const MS_PER_TICK = 1000 / FPS;
 let lastTimestamp = 0;
+let timeBuffer    = 0;
 
 let epicenterChart   = null;
-let chartInitialized = false;
 
 // Meilenstein Tracker
 let theoryPeakPoint = null;
@@ -33,8 +30,6 @@ let liveMaxI = -1;
 let livePeakPoint = null;
 let liveHerdPoint = null;
 
-// Modus-Steuerung ("free" oder "tutorial")
-let currentMode = "free";
 let tutorialStep = 0;
 
 // DOM Elemente Haupt-App
@@ -44,11 +39,7 @@ const startBtn     = document.getElementById('startBtn');
 const exportCsvBtn = document.getElementById('exportCsvBtn');
 const paramNotice  = document.getElementById('paramNotice');
 
-// Zurücksetzen Button hinzufügen
-const resetBtn = document.createElement('button');
-resetBtn.id = 'resetBtn';
-resetBtn.textContent = 'Zurücksetzen';
-startBtn.after(resetBtn);
+const resetBtn     = document.getElementById('resetBtn');
 
 // DOM Elemente Landing Page & Tutorial
 const landingPage        = document.getElementById('landingPage');
@@ -66,138 +57,91 @@ const tutPrevBtn         = document.getElementById('tutPrevBtn');
 const tutNextBtn         = document.getElementById('tutNextBtn');
 
 // Definition der Tutorial-Schritte (7 Schritte inklusive ABM und Situation)
+const ALL  = ['grpInfected', 'grpVaccinated', 'cardRates', 'spatialParameters', 'tabSpatialDropdown', 'formulaLabBox'];
+const BASE = ['grpInfected', 'cardRates', 'formulaLabBox'];
+const RAUM = ['grpInfected', 'cardRates', 'spatialParameters', 'tabSpatialDropdown'];
+const SCENARIO = { population: 600, infected: 3, infRate: 40, recTime: 8, mobility: 2.5, radius: 12 };
+
 const tutorialSteps = [
     {
         title: "Willkommen beim Epidemie-Simulator! 👋",
-        text: "In diesem Tutorial lernst du Schritt für Schritt, wie sich Infektionen mathematisch und räumlich ausbreiten. Wir fangen ganz einfach an. Schau dir die Sidebar links an: Aktuell siehst du nur die Populationsgröße (N). Klicke auf 'Simulation starten', um zu sehen, wie sich die Punkte verteilen.",
-        setup: () => {
-            hideAllUIElements();
-            switchModelDirect('sir-model');
-            showElements(['cardBasicPop', 'grpPopulation']);
-        }
+        text: "In diesem Tutorial lernst du Schritt für Schritt, wie sich Infektionen mathematisch und räumlich ausbreiten. Wir fangen ganz einfach an. Schau dir die Sidebar links an: Aktuell kannst du nur die Populationsgröße (N) einstellen, alles andere ist voreingestellt. Klicke auf 'Simulation starten' und beobachte die Punkte.",
+        model: 'sir-model', show: []
     },
     {
         title: "Die Keimzelle: Start-Infizierte (I₀) 🦠",
         text: "Jetzt schalten wir das Eingabefeld für die 'Start-Infizierten' frei. Ohne infizierte Personen kann sich keine Krankheit ausbreiten. Stelle ruhig mal 5 oder 10 Personen ein und klicke auf Start. Du siehst rote infektiöse Punkte, die gesunde blaue Punkte anstecken!",
-        setup: () => {
-            hideAllUIElements();
-            switchModelDirect('sir-model');
-            showElements(['cardBasicPop', 'grpPopulation', 'grpInfected']);
-        }
+        model: 'sir-model', show: ['grpInfected']
     },
     {
         title: "Dynamik: Ansteckung & Genesung 📈",
-        text: "Nun kommen die Kernraten ins Spiel. Die Ansteckungsrate (β) steuert, wie infektiös die Krankheit ist. Die Genesungsdauer gibt an, wie viele Sekunden ein Punkt rot bleibt, bevor er grün (genesen und immun) wird. Jetzt ist auch die 'Live-Mathematik' unten aktiv, die dir zeigt, wie viele Menschen pro Sekunde ihren Zustand wechseln.",
-        setup: () => {
-            hideAllUIElements();
-            switchModelDirect('sir-model');
-            showElements(['cardBasicPop', 'grpPopulation', 'grpInfected', 'cardRates', 'grpInfRate', 'grpRecTime', 'formulaLabBox']);
-        }
+        text: "Nun kommen die Kernraten ins Spiel. Die Ansteckungsrate (β) steuert, wie infektiös die Krankheit ist. Die Genesungsdauer gibt an, wie viele Sekunden ein Punkt im Durchschnitt rot bleibt, bevor er grün (genesen und immun) wird. Manche genesen schneller, manche langsamer. Jetzt ist auch die 'Live-Mathematik' unten aktiv, die dir zeigt, wie viele Menschen pro Sekunde ihren Zustand wechseln.",
+        model: 'sir-model', show: BASE
     },
     {
         title: "Die Auswertung verstehen 📊",
         text: "Wechsle oben im Menü über den Reiter 'Klassisches SIR-Modell' auf den Unterpunkt 'Auswertung: Diagramm'. Dort siehst du die Kurven live wachsen! Achte besonders auf den goldenen Punkt (Infektions-Peak) und den lila Kreis (Schwelle zur Herdenimmunität).",
-        setup: () => {
-            hideAllUIElements();
-            switchModelDirect('sir-model');
-            showElements(['cardBasicPop', 'grpPopulation', 'grpInfected', 'cardRates', 'grpInfRate', 'grpRecTime', 'formulaLabBox']);
-        }
+        model: 'sir-model', show: BASE
     },
     {
         title: "Der Realitätscheck: Das Raum-Zeit-Modell 🏃‍♂️",
-        text: "Das klassische Modell nimmt an, dass jeder jeden sofort anstecken kann. In der Realität bewegen wir uns aber! Schalte oben auf den zweiten Hauptreiter 'Raum-Zeit-Modell' um. In diesem Agenten-basierten Modell (ABM) bewegen sich die Punkte in einem echten Koordinatensystem und stecken andere nur bei direktem Abstand an.",
-        setup: () => {
-            hideAllUIElements();
-            switchModelDirect('spatial-model');
-            showElements(['cardBasicPop', 'grpPopulation', 'grpInfected', 'cardRates', 'grpInfRate', 'grpRecTime', 'tabSpatialDropdown', 'spatialParameters', 'grpMobility', 'grpRadius']);
-        }
+        text: "Das klassische Modell nimmt an, dass jeder jeden sofort anstecken kann. In der Realität bewegen wir uns aber! Du bist jetzt oben im zweiten Hauptreiter 'Raum-Zeit-Modell'. In diesem Agenten-basierten Modell (ABM) bewegen sich die Punkte in einem echten Koordinatensystem und stecken andere nur bei direktem Abstand an.",
+        model: 'spatial-model', show: RAUM
     },
     {
         title: "Zufall vs. Perfekte Mathematik ⚖️",
         text: "Starte das Raum-Zeit-Modell und wechsle in die Auswertung (Diagramm). Fällt dir etwas auf? Die gestrichelten Linien (Live-Simulation) weichen von den durchgezogenen dünnen Linien (theoretische Berechnung) ab! Durch räumliche Ballung und den Faktor Zufall verhalten sich echte Populationen oft anders als die reine Labor-Formel.",
-        setup: () => {
-            hideAllUIElements();
-            switchModelDirect('spatial-model');
-            showElements(['cardBasicPop', 'grpPopulation', 'grpInfected', 'cardRates', 'grpInfRate', 'grpRecTime', 'tabSpatialDropdown', 'spatialParameters', 'grpMobility', 'grpRadius', 'formulaLabBox']);
-        }
+        model: 'spatial-model', show: [...RAUM, 'formulaLabBox']
     },
     {
         title: "🔬 Dein Forschungsauftrag: Die Schul-Grippe",
         text: "Simuliere nun folgende Situation im 'Raum-Zeit-Modell': Eine Grippewelle bricht an einer Schule aus. Parameter: N=600 Schüler, I₀=3 Infizierte, Ansteckungsrate=40%, Genesungsdauer=8s. Erforsche zwei Szenarien: 1) Hohe Mobilität (Klassisches Pausengetümmel: Mobilität 2.5). 2) Lockdown (Strikte Trennung: Mobilität 0.3). Beobachte im Diagramm, wie sich der goldene Peak verändert!",
-        setup: () => {
-            showAllUIElements();
-            switchModelDirect('spatial-model');
-            
-            // Setze die Werte für das Szenario als Starthilfe voraus
-            document.getElementById('population').value = 600;
-            document.getElementById('infected').value = 3;
-            document.getElementById('infRate').value = 40;
-            document.getElementById('infRateVal').textContent = 40;
-            document.getElementById('recTime').value = 8;
-            document.getElementById('mobility').value = 2.5;
-            document.getElementById('mobilityVal').textContent = "2.5";
-            document.getElementById('radius').value = 12;
-            document.getElementById('radiusVal').textContent = 12;
-        }
+        model: 'spatial-model', show: ALL
     }
 ];
 
-function hideAllUIElements() {
-    const items = ['grpInfected', 'grpVaccinated', 'cardRates', 'spatialParameters', 'tabSpatialDropdown', 'formulaLabBox'];
-    items.forEach(id => {
-        const el = document.getElementById(id);
-        if(el) el.classList.add('id-hidden');
-    });
+function showOnly(ids) {
+    ALL.forEach(id => document.getElementById(id).classList.toggle('id-hidden', !ids.includes(id)));
 }
 
-function showAllUIElements() {
-    const items = ['grpInfected', 'grpVaccinated', 'cardRates', 'spatialParameters', 'tabSpatialDropdown', 'formulaLabBox'];
-    items.forEach(id => {
-        const el = document.getElementById(id);
-        if(el) el.classList.remove('id-hidden');
-    });
-}
-
-function showElements(ids) {
-    ids.forEach(id => {
-        const el = document.getElementById(id);
-        if(el) el.classList.remove('id-hidden');
-    });
-}
-
-// Direkter Modellwechsel ohne Reset-Schleife fürs Tutorial
-function switchModelDirect(modelType) {
+function setModelUI(modelType) {
     activeModel = modelType;
-    document.querySelectorAll('.main-tab-btn').forEach(b => b.classList.remove('active'));
-    const targetBtn = document.querySelector(`.main-tab-btn[data-model="${modelType}"]`);
-    if (targetBtn) targetBtn.classList.add('active');
-    const isSpatial = activeModel === 'spatial-model';
-    if (document.getElementById('spatialParameters')) document.getElementById('spatialParameters').classList.toggle('hidden', !isSpatial);
-    if (document.getElementById('sidebarTitle')) document.getElementById('sidebarTitle').textContent = isSpatial ? 'ABM Parameter' : 'SIR Parameter';
+    const isSpatial = modelType === 'spatial-model';
+    document.querySelectorAll('.main-tab-btn').forEach(b => b.classList.toggle('active', b.dataset.model === modelType));
+    document.getElementById('spatialParameters').classList.toggle('hidden', !isSpatial);
+    document.getElementById('sidebarTitle').textContent = isSpatial ? 'ABM Parameter' : 'SIR Parameter';
+}
+
+function updateSliderLabels() {
+    ['vaccinated', 'infRate', 'radius'].forEach(id => document.getElementById(id + 'Val').textContent = document.getElementById(id).value);
+    document.getElementById('mobilityVal').textContent = parseFloat(document.getElementById('mobility').value).toFixed(1);
+}
+
+function enterFreeMode() {
+    tutorialOverlay.classList.add('hidden');
+    modeBadge.textContent = 'Freies Simulieren';
+    modeBadge.style.backgroundColor = '#10b981';
+    showOnly(ALL);
+    resetSimulation();
 }
 
 // LANDING PAGE EVENT LISTENERS
 chooseFreeBtn.addEventListener('click', () => {
-    currentMode = "free";
     landingPage.classList.add('hidden');
     mainContainer.classList.remove('hidden');
-    tutorialOverlay.classList.add('hidden');
-    modeBadge.textContent = "Freies Simulieren";
-    modeBadge.style.backgroundColor = "#10b981";
-    showAllUIElements();
-    resetSimulation();
+    enterFreeMode();
 });
 
 chooseTutorialBtn.addEventListener('click', () => {
-    currentMode = "tutorial";
     landingPage.classList.add('hidden');
     mainContainer.classList.remove('hidden');
     tutorialOverlay.classList.remove('hidden');
-    modeBadge.textContent = "Tutorial-Modus";
-    modeBadge.style.backgroundColor = "#3b82f6";
+    modeBadge.textContent = 'Tutorial-Modus';
+    modeBadge.style.backgroundColor = '#3b82f6';
+    // Standardwerte, damit keine versteckten Einstellungen weiterwirken
+    document.querySelectorAll('.sidebar input').forEach(i => i.value = i.defaultValue);
     tutorialStep = 0;
     updateTutorialStep();
-    resetSimulation();
 });
 
 backToMenuBtn.addEventListener('click', () => {
@@ -212,14 +156,8 @@ tutNextBtn.addEventListener('click', () => {
     if (tutorialStep < tutorialSteps.length - 1) {
         tutorialStep++;
         updateTutorialStep();
-        resetSimulation();
     } else {
-        currentMode = "free";
-        tutorialOverlay.classList.add('hidden');
-        modeBadge.textContent = "Freies Simulieren";
-        modeBadge.style.backgroundColor = "#10b981";
-        showAllUIElements();
-        resetSimulation();
+        enterFreeMode();
     }
 });
 
@@ -227,7 +165,6 @@ tutPrevBtn.addEventListener('click', () => {
     if (tutorialStep > 0) {
         tutorialStep--;
         updateTutorialStep();
-        resetSimulation();
     }
 });
 
@@ -245,22 +182,45 @@ function updateTutorialStep() {
         tutNextBtn.textContent = "Weiter";
     }
     
-    stepData.setup();
+    setModelUI(stepData.model);
+    showOnly(stepData.show);
+    if (tutorialStep === tutorialSteps.length - 1) {
+        Object.entries(SCENARIO).forEach(([id, v]) => document.getElementById(id).value = v);
+    }
+    updateSliderLabels();
+    resetSimulation();
 }
 
 // PARAMETER LIVE-ABFRAGE
+function readNumber(id, fallback) {
+    const el = document.getElementById(id);
+    let v = parseFloat(el.value);
+    if (!Number.isFinite(v)) v = fallback;
+    v = Math.min(Number(el.max), Math.max(Number(el.min), v));
+    if (el.step === '' || el.step === '1') v = Math.round(v);
+    el.value = v;
+    return v;
+}
+
 function readLiveGUIParams() {
-    return {
-        N:          parseInt(document.getElementById('population').value)  || 1000,
-        I0:         parseInt(document.getElementById('infected').value)    || 5,
-        vaccPct:    parseInt(document.getElementById('vaccinated').value)  || 0,
-        beta:       parseInt(document.getElementById('infRate').value) / 100,
-        recSeconds: parseFloat(document.getElementById('recTime').value)   || 6,
-        roomW:      parseInt(document.getElementById('roomWidth').value)   || 600,
-        roomH:      parseInt(document.getElementById('roomHeight').value)  || 400,
-        mobility:   document.getElementById('mobility') ? parseFloat(document.getElementById('mobility').value) : 2.0,
-        radius:     parseInt(document.getElementById('radius').value)      || 12,
+    const p = {
+        N:          readNumber('population', 1000),
+        I0:         readNumber('infected', 5),
+        vaccPct:    readNumber('vaccinated', 0),
+        beta:       readNumber('infRate', 30) / 100,
+        recSeconds: readNumber('recTime', 6),
+        roomW:      readNumber('roomWidth', 600),
+        roomH:      readNumber('roomHeight', 400),
+        mobility:   readNumber('mobility', 2),
+        radius:     readNumber('radius', 12),
     };
+    p.gamma = 1 / p.recSeconds;
+    p.R_init = Math.round(p.N * p.vaccPct / 100);
+    p.I_init = Math.min(p.I0, p.N - p.R_init);
+    p.S_init = p.N - p.I_init - p.R_init;
+    // Im Raummodell: effektive Rate aus der mittleren Zahl der Kontakte
+    p.betaModel = activeModel === 'sir-model' ? p.beta : p.beta * Math.PI * p.radius * p.radius * p.N / (p.roomW * p.roomH);
+    return p;
 }
 
 const allInputs = document.querySelectorAll('.sidebar input');
@@ -277,22 +237,11 @@ function clearInputHighlights() {
     document.querySelectorAll('.sidebar input').forEach(i => i.classList.remove('unlinked-input'));
 }
 
-document.getElementById('vaccinated').addEventListener('input', e => document.getElementById('vaccinatedVal').textContent = e.target.value);
-document.getElementById('infRate').addEventListener('input', e => document.getElementById('infRateVal').textContent = e.target.value);
-document.getElementById('mobility').addEventListener('input', e => document.getElementById('mobilityVal').textContent = parseFloat(e.target.value).toFixed(1));
-document.getElementById('radius').addEventListener('input', e => document.getElementById('radiusVal').textContent = e.target.value);
+['vaccinated', 'infRate', 'mobility', 'radius'].forEach(id => document.getElementById(id).addEventListener('input', updateSliderLabels));
 
 function switchModel(modelType) {
     if (activeModel === modelType) return;
-    
-    document.querySelectorAll('.main-tab-btn').forEach(b => b.classList.remove('active'));
-    const targetBtn = document.querySelector(`.main-tab-btn[data-model="${modelType}"]`);
-    if (targetBtn) targetBtn.classList.add('active');
-    
-    activeModel = modelType;
-    const isSpatial = activeModel === 'spatial-model';
-    if (document.getElementById('spatialParameters')) document.getElementById('spatialParameters').classList.toggle('hidden', !isSpatial);
-    if (document.getElementById('sidebarTitle')) document.getElementById('sidebarTitle').textContent = isSpatial ? 'ABM Parameter' : 'SIR Parameter';
+    setModelUI(modelType);
     resetSimulation();
 }
 
@@ -303,13 +252,11 @@ document.querySelectorAll('.main-tab-btn').forEach(btn => {
 });
 
 document.querySelectorAll('.sub-tab-btn').forEach(btn => {
-    btn.addEventListener('click', (e) => {
+    btn.addEventListener('click', () => {
         const parentDropdown = btn.closest('.tab-dropdown');
         const associatedModel = parentDropdown.querySelector('.main-tab-btn').dataset.model;
         
-        if (activeModel !== associatedModel) {
-            switchModel(associatedModel);
-        }
+        switchModel(associatedModel);
 
         activeView = btn.dataset.view;
         
@@ -319,11 +266,8 @@ document.querySelectorAll('.sub-tab-btn').forEach(btn => {
         document.querySelectorAll('.view-content').forEach(v => v.classList.remove('active'));
         document.getElementById(activeView).classList.add('active');
         
-        if (activeView === 'graph-view' && chartInitialized && epicenterChart) {
-            epicenterChart.update('none');
-        }
-        
-        e.stopPropagation();
+        updateChartView();
+        btn.blur();
     });
 });
 
@@ -336,6 +280,7 @@ function startSimulation() {
     startBtn.textContent = 'Simulation stoppen';
     startBtn.style.backgroundColor = '#ef4444'; 
     lastTimestamp = 0;
+    timeBuffer = 0;
 
     if (isFirstStart) {
         activeSimulationParams = readLiveGUIParams();
@@ -350,10 +295,10 @@ function startSimulation() {
         clearInputHighlights();
         paramNotice.classList.add('hidden');
         
-        if (activeModel === 'sir-model') initSIR(); else initABM();
         isFirstStart = false;
+        initSimulation();
     }
-    if (activeModel === 'sir-model') animationId = requestAnimationFrame(sirLoop); else animationId = requestAnimationFrame(abmLoop);
+    animationId = requestAnimationFrame(loop);
 }
 
 function stopSimulation() {
@@ -378,9 +323,15 @@ function resetSimulation() {
     isFirstStart = true;
     liveDataHistory = [];
     if (epicenterChart) { epicenterChart.destroy(); epicenterChart = null; }
-    chartInitialized = false;
-    updateMathDashboard(0,0,0,0,0);
+    resetMathDashboard();
     drawPlaceholder();
+}
+
+function resetMathDashboard() {
+    ['mathDs', 'mathDi', 'mathDr'].forEach(id => document.getElementById(id).textContent = '0.0');
+    const reffEl = document.getElementById('mathReff');
+    reffEl.textContent = '0.00';
+    reffEl.style.color = '';
 }
 
 function updateMathDashboard(S, I, R, beta, gamma) {
@@ -400,16 +351,16 @@ function updateMathDashboard(S, I, R, beta, gamma) {
     if (R_eff > 1.0) { reffEl.style.color = '#ef4444'; } else if (R_eff > 0.01) { reffEl.style.color = '#f59e0b'; } else { reffEl.style.color = '#10b981'; }
 }
 
-function initChart(mode, theoryData) {
+function initChart(theoryData) {
     if (epicenterChart) { epicenterChart.destroy(); epicenterChart = null; }
-    chartInitialized = true;
+    if (typeof Chart === 'undefined') return; // Simulation läuft auch ohne Diagramm
     const chartCanvas = document.getElementById('epicenterChart');
 
-    const theoryDatasets = theoryData ? [
+    const theoryDatasets = [
         { label: 'S - Erwartung', data: theoryData.S.map((v,i) => ({ x: theoryData.time[i], y: v })), borderColor: '#3b82f6', borderWidth: 1.5, pointRadius: 0, tension: 0.1, fill: false, order: 3 },
         { label: 'I - Erwartung', data: theoryData.I.map((v,i) => ({ x: theoryData.time[i], y: v })), borderColor: '#ef4444', borderWidth: 1.5, pointRadius: 0, tension: 0.1, fill: false, order: 3 },
         { label: 'R - Erwartung', data: theoryData.R.map((v,i) => ({ x: theoryData.time[i], y: v })), borderColor: '#10b981', borderWidth: 1.5, pointRadius: 0, tension: 0.1, fill: false, order: 3 },
-    ] : [];
+    ];
 
     const highlightDatasets = [
         { label: 'Theorie: Peak', data: theoryPeakPoint ? [theoryPeakPoint] : [], borderColor: '#ca8a04', backgroundColor: '#ca8a04', pointRadius: 5, borderWidth: 0, showLine: false, order: 1 },
@@ -444,7 +395,8 @@ function initChart(mode, theoryData) {
                             const label = context.dataset.label || '';
                             const x = context.parsed.x.toFixed(1);
                             const y = Math.round(context.parsed.y);
-                            if (label.includes('Peak')) return [`Zeitpunkt: ${x}s | Erkrankte: ${y}`, `Bedeutung: Höchste gleichzeitige Belastung.`, `Hier gilt mathematisch exakt: Reff = 1.0`];
+                            if (label === 'Theorie: Peak') return [`Zeitpunkt: ${x}s | Erkrankte: ${y}`, `Bedeutung: Höchste gleichzeitige Belastung.`, `Hier gilt mathematisch exakt: Reff = 1.0`];
+                            if (label === 'Live-Sim: Peak') return [`Zeitpunkt: ${x}s | Erkrankte: ${y}`, `Höchster Wert in diesem Durchlauf.`];
                             if (label.includes('Herdenimmunität')) return [`Zeitpunkt: ${x}s | Infizierte bei Eintritt: ${y}`, `Bedeutung: S sinkt unter kritischen Wert.`, `Ab hier flaut die Epidemie dauerhaft ab.`];
                             return `${label}: ${y} Personen (bei ${x}s)`;
                         }
@@ -460,10 +412,9 @@ function initChart(mode, theoryData) {
 }
 
 function pushChartPoint(t, S, I, R, beta, gamma) {
-    if (!epicenterChart || !chartInitialized) return;
+    liveDataHistory.push({ time: t.toFixed(2), S, I, R });
+    if (!epicenterChart) return;
     const ds = epicenterChart.data.datasets;
-
-    liveDataHistory.push({ time: t.toFixed(2), S: S, I: I, R: R });
 
     if (I > liveMaxI) { liveMaxI = I; livePeakPoint = { x: t, y: I }; ds[2].data = [livePeakPoint]; }
     const SKrit = beta > 0 ? (S + I + R) * (gamma / beta) : 0;
@@ -479,8 +430,7 @@ function exportToCSV() {
     if (liveDataHistory.length === 0) return;
     let csvContent = "Zeitpunkt_s;Gesunde_S;Infizierte_I;Genesene_R\r\n";
     liveDataHistory.forEach(row => {
-        const excelSafeTime = `="${row.time}"`;
-        csvContent += `${excelSafeTime};${row.S};${row.I};${row.R}\r\n`;
+        csvContent += `${row.time.replace('.', ',')};${row.S};${row.I};${row.R}\r\n`;
     });
     const blob = new Blob([new Uint8Array([0xEF, 0xBB, 0xBF]), csvContent], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement("a");
@@ -490,144 +440,165 @@ function exportToCSV() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(link.href);
 }
 
-function computeSIRTheoryAndHighlights(p, betaOverride) {
-    const beta  = betaOverride !== undefined ? betaOverride : p.beta;
-    const gamma = 1 / p.recSeconds;
-    const R0_init = Math.round(p.N * p.vaccPct / 100); const I0 = Math.min(p.I0, p.N - R0_init); let S = p.N - I0 - R0_init; let I = I0; let R = R0_init;
-    const data = { S: [], I: [], R: [], time: [] }; const dt = 0.05; const maxTime = 90; const steps = Math.round(maxTime / dt);
-    theoryPeakPoint = null; theoryHerdPoint = null; let maxTheoryI = -1; const SKrit = beta > 0 ? p.N * (gamma / beta) : 0;
+function computeSIRTheoryAndHighlights(p) {
+    const beta = p.betaModel, gamma = p.gamma;
+    let S = p.S_init, I = p.I_init, R = p.R_init;
+    const data = { S: [], I: [], R: [], time: [] };
+    const dt = 0.05;
+    const SKrit = beta > 0 ? p.N * (gamma / beta) : 0;
+    theoryPeakPoint = null; theoryHerdPoint = null;
+    let maxI = -1;
 
-    for (let step = 0; step <= steps; step++) {
-        const curTime = +(step * dt).toFixed(2); data.time.push(curTime); data.S.push(Math.round(S)); data.I.push(Math.round(I)); data.R.push(Math.round(R));
-        if (I > maxTheoryI) { maxTheoryI = I; theoryPeakPoint = { x: curTime, y: Math.round(I) }; }
-        if (!theoryHerdPoint && S <= SKrit && I > 0.5) { theoryHerdPoint = { x: curTime, y: Math.round(I) }; }
-        const dS = -(beta * S * I) / p.N; const dI =  (beta * S * I) / p.N - gamma * I; const dR =  gamma * I;
-        S = Math.max(0, S + dS * dt); I = Math.max(0, I + dI * dt); R = Math.min(p.N, R + dR * dt);
+    // mindestens 90 s, bei langsamen Epidemien länger (höchstens 600 s)
+    for (let step = 0; step <= 12000; step++) {
+        const t = +(step * dt).toFixed(2);
+        if (I > maxI) { maxI = I; theoryPeakPoint = { x: t, y: Math.round(I) }; }
+        if (!theoryHerdPoint && S <= SKrit && I > 0.5) theoryHerdPoint = { x: t, y: Math.round(I) };
+        if (step % 10 === 0) {
+            data.time.push(t); data.S.push(Math.round(S)); data.I.push(Math.round(I)); data.R.push(Math.round(R));
+            if (t >= 90 && I < 0.5) break;
+        }
+        const inf = (beta * S * I) / p.N, rec = gamma * I;
+        S = Math.max(0, S - inf * dt); I = Math.max(0, I + (inf - rec) * dt); R = Math.min(p.N, R + rec * dt);
     }
     return data;
 }
 
-function computeEffectiveBeta(p) { const area = p.roomW * p.roomH; return p.beta * Math.PI * p.radius * p.radius * p.N / area; }
-
-function initSIR() {
-    const p = activeSimulationParams; canvas.width = 600; canvas.height = 400;
-    const R0_init = Math.round(p.N * p.vaccPct / 100); const I0 = Math.min(p.I0, p.N - R0_init); const S_count = p.N - I0 - R0_init;
-    sirAgents = []; sirTick = 0; sirTheory = computeSIRTheoryAndHighlights(p); initChart('sir', sirTheory);
-    for (let i = 0; i < p.N; i++) {
-        sirAgents.push({
-            x: 10 + Math.random() * 580, y: 10 + Math.random() * 380,
-            state: i < S_count ? 'S' : i < S_count + I0 ? 'I' : 'R', infectedAt: i < S_count ? null : (i < S_count + I0 ? 0 : null),
-        });
-    }
-    pushChartPoint(0, S_count, I0, R0_init, p.beta, 1/p.recSeconds);
+function createAgent(i, p, x, y) {
+    const state = i < p.S_init ? 'S' : i < p.S_init + p.I_init ? 'I' : 'R';
+    return { x, y, state };
 }
 
-function sirLoop(timestamp) {
+function initSimulation() {
+    const p = activeSimulationParams;
+    const isSpatial = activeModel === 'spatial-model';
+    canvas.width  = isSpatial ? p.roomW : 600;
+    canvas.height = isSpatial ? p.roomH : 400;
+    simTick = 0; sirAgents = []; abmAgents = [];
+    initChart(computeSIRTheoryAndHighlights(p));
+
+    for (let i = 0; i < p.N; i++) {
+        if (isSpatial) {
+            const agent = createAgent(i, p, Math.random() * p.roomW, Math.random() * p.roomH);
+            const angle = Math.random() * Math.PI * 2;
+            const speed = p.mobility * (0.6 + Math.random() * 0.8);
+            agent.vx = Math.cos(angle) * speed; agent.vy = Math.sin(angle) * speed;
+            abmAgents.push(agent);
+        } else {
+            sirAgents.push(createAgent(i, p, 10 + Math.random() * 580, 10 + Math.random() * 380));
+        }
+    }
+    record(p.S_init, p.I_init, p.R_init);
+    render(p.S_init, p.I_init, p.R_init);
+}
+
+function loop(timestamp) {
     if (!simulationRunning) return;
     if (!lastTimestamp) lastTimestamp = timestamp;
-    const elapsed = timestamp - lastTimestamp;
-    if (elapsed >= MS_PER_TICK) { lastTimestamp = timestamp - (elapsed % MS_PER_TICK); tickSIR(); }
-    if (I_still_exist()) animationId = requestAnimationFrame(sirLoop); else stopSimulation();
+    // Zeitpuffer: gleiches Tempo auf Bildschirmen mit 30, 60 oder 144 Hz
+    timeBuffer += Math.min(timestamp - lastTimestamp, 100);
+    lastTimestamp = timestamp;
+
+    let counts = null, finished = false;
+    while (timeBuffer >= MS_PER_TICK && !finished) {
+        timeBuffer -= MS_PER_TICK;
+        counts = activeModel === 'sir-model' ? tickSIR() : tickABM();
+        finished = counts.I === 0;
+        if (simTick % 5 === 0 || finished) { record(counts.S, counts.I, counts.R); updateChartView(); }
+    }
+    if (counts) render(counts.S, counts.I, counts.R);
+
+    const agents = activeModel === 'sir-model' ? sirAgents : abmAgents;
+    if (finished || !agents.some(a => a.state === 'I')) finishSimulation();
+    else animationId = requestAnimationFrame(loop);
 }
 
-function I_still_exist() {
-    for (const ag of (activeModel === 'sir-model' ? sirAgents : abmAgents)) { if (ag.state === 'I') return true; }
-    return false;
+function finishSimulation() {
+    stopSimulation();
+    updateChartView();
+    isFirstStart = true;
+    startBtn.textContent = 'Neu starten';
+}
+
+function record(S, I, R) {
+    const p = activeSimulationParams;
+    pushChartPoint(simTick / FPS, S, I, R, p.betaModel, p.gamma);
+}
+
+function updateChartView() {
+    if (activeView === 'graph-view' && epicenterChart) epicenterChart.update('none');
+}
+
+function countStates(agents) {
+    const c = { S: 0, I: 0, R: 0 };
+    for (const ag of agents) { if (ag.state === 'New_I') ag.state = 'I'; c[ag.state]++; }
+    return c;
 }
 
 function tickSIR() {
-    const p = activeSimulationParams; const gamma = 1 / p.recSeconds; const recTicks = p.recSeconds * FPS; sirTick++;
+    const p = activeSimulationParams;
+    const pRecover = p.gamma / FPS; // zufällige Genesung wie in der Differentialgleichung
+    simTick++;
     let I_count = 0;
-    for (const ag of sirAgents) { if (ag.state === 'I') { I_count++; if (sirTick - ag.infectedAt >= recTicks) ag.state = 'R'; } }
-    if (I_count > 0) {
-        const pInfect = (p.beta * I_count) / (p.N * FPS);
-        for (const ag of sirAgents) { if (ag.state === 'S' && Math.random() < pInfect) { ag.state = 'I'; ag.infectedAt = sirTick; } }
+    for (const ag of sirAgents) {
+        if (ag.state !== 'I') continue;
+        I_count++;
+        if (Math.random() < pRecover) ag.state = 'R';
     }
-    let S = 0, I = 0, R = 0;
-    for (const ag of sirAgents) { if (ag.state === 'S') S++; else if (ag.state === 'I') I++; else R++; }
-    const t = sirTick / FPS;
-    if (sirTick % 5 === 0) { pushChartPoint(t, S, I, R, p.beta, gamma); if (activeView === 'graph-view' && epicenterChart) epicenterChart.update('none'); }
-    updateMathDashboard(S, I, R, p.beta, gamma); drawSIRAgents(S, I, R);
-}
-
-function drawSIRAgents(S, I, R) {
-    ctx.fillStyle = '#020617'; ctx.fillRect(0, 0, 600, 400);
-    const COLOR = { S: '#3b82f6', I: '#ef4444', R: '#10b981' };
-    sirAgents.forEach(ag => { ctx.beginPath(); ctx.arc(ag.x, ag.y, ag.state === 'I' ? 4.5 : 3, 0, Math.PI * 2); ctx.fillStyle = COLOR[ag.state]; ctx.fill(); });
-    drawHUD(600, 400, S, I, R, sirAgents.length, sirTick);
-}
-
-function initABM() {
-    const p = activeSimulationParams; canvas.width = p.roomW; canvas.height = p.roomH;
-    const R0_init = Math.round(p.N * p.vaccPct / 100); const I0 = Math.min(p.I0, p.N - R0_init); const S_count = p.N - I0 - R0_init;
-    abmAgents = []; abmTick = 0; const betaEff = computeEffectiveBeta(p); abmTheory = computeSIRTheoryAndHighlights(p, betaEff); initChart('abm', abmTheory);
-    for (let i = 0; i < p.N; i++) {
-        const angle = Math.random() * Math.PI * 2;
-        const speed = p.mobility <= 0.001 ? 0 : p.mobility * (0.6 + Math.random() * 0.8);
-        abmAgents.push({
-            x: Math.random() * p.roomW, y: Math.random() * p.roomH, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
-            state: i < S_count ? 'S' : i < S_count + I0 ? 'I' : 'R', infectedAt: i < S_count ? null : (i < S_count + I0 ? 0 : null),
-        });
-    }
-    pushChartPoint(0, S_count, I0, R0_init, betaEff, 1/p.recSeconds);
-}
-
-function abmLoop(timestamp) {
-    if (!simulationRunning) return;
-    if (!lastTimestamp) lastTimestamp = timestamp;
-    const elapsed = timestamp - lastTimestamp;
-    if (elapsed >= MS_PER_TICK) { lastTimestamp = timestamp - (elapsed % MS_PER_TICK); tickABM(); }
-    if (I_still_exist()) animationId = requestAnimationFrame(abmLoop); else stopSimulation();
+    const pInfect = (p.beta * I_count) / (p.N * FPS);
+    for (const ag of sirAgents) { if (ag.state === 'S' && Math.random() < pInfect) ag.state = 'I'; }
+    return countStates(sirAgents);
 }
 
 function tickABM() {
-    const p = activeSimulationParams; const gamma = 1 / p.recSeconds; const betaEff = computeEffectiveBeta(p); const recTicks = p.recSeconds * FPS; abmTick++; const r2 = p.radius * p.radius;
+    const p = activeSimulationParams;
+    const pRecover = p.gamma / FPS, pContact = p.beta / FPS, r2 = p.radius * p.radius;
+    simTick++;
 
     for (const ag of abmAgents) {
-        if (p.mobility > 0.001) {
+        if (p.mobility > 0) {
             if (Math.random() < 0.01) { const a = Math.random() * Math.PI * 2; const spd = Math.hypot(ag.vx, ag.vy); ag.vx = Math.cos(a) * spd; ag.vy = Math.sin(a) * spd; }
             ag.x += ag.vx; ag.y += ag.vy;
             if (ag.x < 0) { ag.x = 0; ag.vx *= -1; } if (ag.x > p.roomW) { ag.x = p.roomW; ag.vx *= -1; }
             if (ag.y < 0) { ag.y = 0; ag.vy *= -1; } if (ag.y > p.roomH) { ag.y = p.roomH; ag.vy *= -1; }
         }
-        if (ag.state === 'I' && abmTick - ag.infectedAt >= recTicks) ag.state = 'R';
+        if (ag.state === 'I' && Math.random() < pRecover) ag.state = 'R';
     }
 
-    const pContact = p.beta / FPS;
     for (const infected of abmAgents) {
         if (infected.state !== 'I') continue;
-        for (const susceptible of abmAgents) {
-            if (susceptible.state !== 'S') continue;
-            const dx = infected.x - susceptible.x; const dy = infected.y - susceptible.y;
-            if (dx * dx + dy * dy <= r2 && Math.random() < pContact) { susceptible.state = 'New_I'; susceptible.infectedAt = abmTick; }
+        for (const other of abmAgents) {
+            if (other.state !== 'S') continue;
+            const dx = infected.x - other.x, dy = infected.y - other.y;
+            if (dx * dx + dy * dy <= r2 && Math.random() < pContact) other.state = 'New_I';
         }
     }
-
-    let S = 0, I = 0, R = 0;
-    for (const ag of abmAgents) { if (ag.state === 'New_I') ag.state = 'I'; if (ag.state === 'S') S++; else if (ag.state === 'I') I++; else R++; }
-    const t = abmTick / FPS;
-    if (abmTick % 5 === 0) { pushChartPoint(t, S, I, R, betaEff, gamma); if (activeView === 'graph-view' && epicenterChart) epicenterChart.update('none'); }
-    updateMathDashboard(S, I, R, betaEff, gamma); drawABM(p, S, I, R);
+    return countStates(abmAgents);
 }
 
-function drawABM(p, S, I, R) {
-    ctx.fillStyle = '#020617'; ctx.fillRect(0, 0, p.roomW, p.roomH);
-    const COLOR = { S: '#3b82f6', I: '#ef4444', R: '#10b981' }; ctx.strokeStyle = 'rgba(239,68,68,0.12)';
-    abmAgents.forEach(ag => {
+function render(S, I, R) {
+    const p = activeSimulationParams;
+    const isSpatial = activeModel === 'spatial-model';
+    const agents = isSpatial ? abmAgents : sirAgents;
+    const COLOR = { S: '#3b82f6', I: '#ef4444', R: '#10b981' };
+    ctx.fillStyle = '#020617'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = 'rgba(239,68,68,0.12)';
+    for (const ag of agents) {
         ctx.beginPath(); ctx.arc(ag.x, ag.y, ag.state === 'I' ? 4.5 : 3, 0, Math.PI * 2); ctx.fillStyle = COLOR[ag.state]; ctx.fill();
-        if (ag.state === 'I') { ctx.beginPath(); ctx.arc(ag.x, ag.y, p.radius, 0, Math.PI * 2); ctx.stroke(); }
-    });
-    drawHUD(p.roomW, p.roomH, S, I, R, abmAgents.length, abmTick);
+        if (isSpatial && ag.state === 'I') { ctx.beginPath(); ctx.arc(ag.x, ag.y, p.radius, 0, Math.PI * 2); ctx.stroke(); }
+    }
+    drawHUD(canvas.width, canvas.height, S, I, R);
 }
 
-function drawHUD(W, H, S, I, R, total, tick) {
+function drawHUD(W, H, S, I, R) {
     ctx.font = 'bold 12px Segoe UI';
     [{ label: 'S: ' + S, color: '#3b82f6', x: 10 }, { label: 'I: ' + I, color: '#ef4444', x: 100 }, { label: 'R: ' + R, color: '#10b981', x: 190 }].forEach(h => {
         ctx.fillStyle = 'rgba(15,23,42,0.8)'; ctx.fillRect(h.x - 4, 6, 80, 22); ctx.fillStyle = h.color; ctx.fillText(h.label, h.x, 21);
     });
-    ctx.fillStyle = 'rgba(15,23,42,0.8)'; ctx.fillRect(W - 90, 6, 80, 22); ctx.fillStyle = '#94a3b8'; ctx.fillText('t = ' + (tick / FPS).toFixed(1) + 's', W - 83, 21);
+    ctx.fillStyle = 'rgba(15,23,42,0.8)'; ctx.fillRect(W - 90, 6, 80, 22); ctx.fillStyle = '#94a3b8'; ctx.fillText('t = ' + (simTick / FPS).toFixed(1) + 's', W - 83, 21);
 }
 
 function drawPlaceholder() {
