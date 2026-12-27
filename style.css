@@ -269,7 +269,7 @@ button:hover { background-color: #059669; }
 .view-content.active { display: flex; flex-direction: column; }
 
 .canvas-viewport {
-    flex: 1; display: flex; min-height: 0; background: #020617; border-radius: 8px; border: 1px solid #334155; overflow: auto;
+    flex: 1; display: flex; min-height: 0; min-width: 0; background: #020617; border-radius: 8px; border: 1px solid #334155; overflow: hidden;
 }
 .canvas-container { background: #000; border: 2px solid #10b981; border-radius: 6px; position: relative; margin: auto; }
 canvas { display: block; }
@@ -336,3 +336,4 @@ canvas { display: block; }
 .math-val { font-size: 1.25rem; font-weight: 800; text-align: right; margin-top: -10px; color: #e2e8f0; }
 
 #chartHint { position: absolute; color: #94a3b8; }
+.main-content { min-width: 0; min-height: 0; }
