@@ -6,8 +6,6 @@
     <title>Epidemie-Simulator für den Unterricht</title>
     <link rel="stylesheet" href="style.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
-    <!-- Ohne Internet: lokale Kopie verwenden -->
-    <script>window.Chart || document.write('<script src="chart.umd.js"><\/script>');</script>
 </head>
 <body>
 
@@ -128,7 +126,8 @@
         
         <div id="graph-view" class="view-content">
             <div class="chart-container">
-                <p id="chartError" class="hidden">Das Diagramm konnte nicht geladen werden. Prüfe die Internetverbindung oder lege chart.umd.js in denselben Ordner wie index.html.</p>
+                <p id="chartError" class="hidden">Das Diagramm konnte nicht geladen werden. Prüfe die Internetverbindung und lade die Seite neu.</p>
+                <p id="chartHint">Starte die Simulation, um das Diagramm zu sehen.</p>
                 <canvas id="epicenterChart"></canvas>
             </div>
         </div>
