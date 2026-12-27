@@ -334,6 +334,7 @@ function resetSimulation() {
     liveDataHistory = [];
     if (epicenterChart) { epicenterChart.destroy(); epicenterChart = null; }
     resetMathDashboard();
+    sirAgents = []; abmAgents = [];
     document.getElementById('chartHint').classList.remove('hidden');
     drawPlaceholder();
     showPreview();
@@ -491,8 +492,6 @@ function createAgent(i, p, x, y) {
 function initSimulation() {
     const p = activeSimulationParams;
     const isSpatial = activeModel === 'spatial-model';
-    canvas.width  = isSpatial ? p.roomW : 600;
-    canvas.height = isSpatial ? p.roomH : 400;
     simTick = 0; sirAgents = []; abmAgents = [];
     initChart(computeSIRTheoryAndHighlights(p));
 
@@ -599,18 +598,51 @@ function tickABM() {
     return countStates(abmAgents);
 }
 
+// Zoom: Der Raum wird als Ganzes so groß wie möglich in die Anzeigefläche eingepasst.
+// Gerechnet wird weiter in Raum-Koordinaten, nur die Darstellung wird skaliert.
+const EDGE = 4.5; // Rand in Punktgröße, damit kein Punkt über die Wand ragt
+const viewport = document.querySelector('.canvas-viewport');
+
+function zoomToRoom(W, H) {
+    const boxW = viewport.clientWidth - 8, boxH = viewport.clientHeight - 8;
+    if (boxW <= 0 || boxH <= 0) return null; // Ansicht ist gerade ausgeblendet
+    const zoom = Math.min(boxW / (W + 2 * EDGE), boxH / (H + 2 * EDGE));
+    const cssW = Math.floor((W + 2 * EDGE) * zoom), cssH = Math.floor((H + 2 * EDGE) * zoom);
+    const dpr = window.devicePixelRatio || 1;
+    const pxW = Math.round(cssW * dpr), pxH = Math.round(cssH * dpr);
+    if (canvas.width !== pxW || canvas.height !== pxH) {
+        canvas.width = pxW; canvas.height = pxH;
+        canvas.style.width = cssW + 'px'; canvas.style.height = cssH + 'px';
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#020617'; ctx.fillRect(0, 0, cssW, cssH);
+    return { zoom, dpr, cssW, cssH };
+}
+
+function redraw() {
+    if (isFirstStart && !(sirAgents.length || abmAgents.length)) { drawPlaceholder(); return; }
+    const c = countStates(activeModel === 'spatial-model' ? abmAgents : sirAgents);
+    render(c.S, c.I, c.R);
+}
+
 function render(S, I, R) {
     const p = activeSimulationParams;
     const isSpatial = activeModel === 'spatial-model';
     const agents = isSpatial ? abmAgents : sirAgents;
     const COLOR = { S: '#3b82f6', I: '#ef4444', R: '#10b981' };
-    ctx.fillStyle = '#020617'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const W = isSpatial ? p.roomW : 600, H = isSpatial ? p.roomH : 400;
+    const view = zoomToRoom(W, H);
+    if (!view) return;
+    const maxR = Math.min(W, H) / 2; // ein Punkt ist nie größer als der Raum
+    const s = view.zoom * view.dpr;
+    ctx.setTransform(s, 0, 0, s, EDGE * s, EDGE * s);
     ctx.strokeStyle = 'rgba(239,68,68,0.12)';
     for (const ag of agents) {
-        ctx.beginPath(); ctx.arc(ag.x, ag.y, ag.state === 'I' ? 4.5 : 3, 0, Math.PI * 2); ctx.fillStyle = COLOR[ag.state]; ctx.fill();
+        ctx.beginPath(); ctx.arc(ag.x, ag.y, Math.min(ag.state === 'I' ? 4.5 : 3, maxR), 0, Math.PI * 2); ctx.fillStyle = COLOR[ag.state]; ctx.fill();
         if (isSpatial && ag.state === 'I') { ctx.beginPath(); ctx.arc(ag.x, ag.y, p.radius, 0, Math.PI * 2); ctx.stroke(); }
     }
-    drawHUD(canvas.width, canvas.height, S, I, R);
+    ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0); // Anzeige oben bleibt gleich groß
+    drawHUD(view.cssW, view.cssH, S, I, R);
 }
 
 function drawHUD(W, H, S, I, R) {
@@ -622,8 +654,9 @@ function drawHUD(W, H, S, I, R) {
 }
 
 function drawPlaceholder() {
-    canvas.width = 600; canvas.height = 400; ctx.fillStyle = '#020617'; ctx.fillRect(0, 0, 600, 400);
-    ctx.fillStyle = '#475569'; ctx.font = '16px Segoe UI'; ctx.textAlign = 'center'; ctx.fillText('Werte einstellen & Simulation starten.', 300, 200); ctx.textAlign = 'left';
+    const view = zoomToRoom(600, 400);
+    if (!view) return;
+    ctx.fillStyle = '#475569'; ctx.font = '16px Segoe UI'; ctx.textAlign = 'center'; ctx.fillText('Werte einstellen & Simulation starten.', view.cssW / 2, view.cssH / 2); ctx.textAlign = 'left';
 }
 
 const modal = document.getElementById('explanationModal');
@@ -633,4 +666,5 @@ modalBtn.addEventListener('click', () => modal.classList.remove('hidden'));
 closeModal.addEventListener('click', () => modal.classList.add('hidden'));
 window.addEventListener('click', e => { if (e.target === modal) modal.classList.add('hidden'); });
 
-drawPlaceholder();
+// zeichnet neu, wenn sich Fenstergröße oder Ansicht ändern (und einmal beim Laden)
+new ResizeObserver(redraw).observe(viewport);
