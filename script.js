@@ -266,6 +266,7 @@ document.querySelectorAll('.sub-tab-btn').forEach(btn => {
         document.querySelectorAll('.view-content').forEach(v => v.classList.remove('active'));
         document.getElementById(activeView).classList.add('active');
         
+        if (!epicenterChart) showPreview();
         updateChartView();
         btn.blur();
     });
@@ -274,6 +275,15 @@ document.querySelectorAll('.sub-tab-btn').forEach(btn => {
 startBtn.addEventListener('click', () => { if (simulationRunning) stopSimulation(); else startSimulation(); });
 resetBtn.addEventListener('click', resetSimulation);
 exportCsvBtn.addEventListener('click', exportToCSV);
+
+// Vorschau der erwarteten Kurven, solange noch kein Durchlauf gezeichnet ist
+function showPreview() {
+    if (activeView !== 'graph-view' || liveDataHistory.length > 0) return;
+    activeSimulationParams = readLiveGUIParams();
+    initChart(computeSIRTheoryAndHighlights(activeSimulationParams));
+}
+
+document.querySelectorAll('.sidebar input').forEach(i => i.addEventListener('change', showPreview));
 
 function startSimulation() {
     simulationRunning = true;
@@ -325,6 +335,7 @@ function resetSimulation() {
     if (epicenterChart) { epicenterChart.destroy(); epicenterChart = null; }
     resetMathDashboard();
     drawPlaceholder();
+    showPreview();
 }
 
 function resetMathDashboard() {
@@ -353,7 +364,10 @@ function updateMathDashboard(S, I, R, beta, gamma) {
 
 function initChart(theoryData) {
     if (epicenterChart) { epicenterChart.destroy(); epicenterChart = null; }
-    if (typeof Chart === 'undefined') return; // Simulation läuft auch ohne Diagramm
+    if (typeof Chart === 'undefined') { // Simulation läuft auch ohne Diagramm
+        document.getElementById('chartError').classList.remove('hidden');
+        return;
+    }
     const chartCanvas = document.getElementById('epicenterChart');
 
     const theoryDatasets = [
@@ -509,7 +523,11 @@ function loop(timestamp) {
         finished = counts.I === 0;
         if (simTick % 5 === 0 || finished) { record(counts.S, counts.I, counts.R); updateChartView(); }
     }
-    if (counts) render(counts.S, counts.I, counts.R);
+    if (counts) {
+        const p = activeSimulationParams;
+        updateMathDashboard(counts.S, counts.I, counts.R, p.betaModel, p.gamma);
+        render(counts.S, counts.I, counts.R);
+    }
 
     const agents = activeModel === 'sir-model' ? sirAgents : abmAgents;
     if (finished || !agents.some(a => a.state === 'I')) finishSimulation();
