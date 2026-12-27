@@ -2,10 +2,10 @@
 <html lang="de">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Epidemie-Simulator für den Unterricht</title>
     <link rel="stylesheet" href="style.css">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="chart.umd.js"></script>
 </head>
 <body>
 
@@ -39,20 +39,20 @@
         <h2 id="sidebarTitle">SIR Parameter</h2>
         
         <div id="paramNotice" class="param-notice hidden">
-            💡 Regler verändert! Neue Werte gelten erst ab nächstem Start.
+            💡 Regler verändert! Neue Werte gelten nach „Zurücksetzen“ oder beim nächsten Durchlauf.
         </div>
 
         <div class="input-card" id="cardBasicPop">
             <div class="input-group" id="grpPopulation">
                 <label>Populationsgröße (N)</label>
-                <input type="number" id="population" value="1000">
+                <input type="number" id="population" value="1000" min="1" max="5000">
             </div>
             <div class="input-group id-hidden" id="grpInfected">
                 <label>Start-Infizierte (I₀)</label>
-                <input type="number" id="infected" value="5">
+                <input type="number" id="infected" value="5" min="0" max="5000">
             </div>
             <div class="input-group id-hidden" id="grpVaccinated">
-                <label>Start-Immunität (R₀) / Impfquote: <span id="vaccinatedVal">0</span>%</label>
+                <label>Impfquote (zu Beginn immun): <span id="vaccinatedVal">0</span>%</label>
                 <input type="range" id="vaccinated" min="0" max="100" step="5" value="0">
             </div>
         </div>
@@ -63,8 +63,8 @@
                 <input type="range" id="infRate" min="1" max="100" step="1" value="30">
             </div>
             <div class="input-group" id="grpRecTime">
-                <label>Genesungsdauer (in Sekunden)</label>
-                <input type="number" id="recTime" value="6">
+                <label>Mittlere Genesungsdauer (Sekunden)</label>
+                <input type="number" id="recTime" value="6" min="1" max="60" step="0.5">
             </div>
         </div>
         
@@ -91,13 +91,14 @@
         </div>
 
         <button id="startBtn">Simulation starten</button>
+        <button id="resetBtn">Zurücksetzen</button>
         <button id="exportCsvBtn" class="export-btn disabled" disabled>📊 Daten als CSV exportieren</button>
     </aside>
 
     <main class="main-content">
-        <div class="main-tabs" id="mainTabsContainer">
+        <div class="main-tabs">
             <div class="tab-dropdown" id="tabSirDropdown">
-                <button class="main-tab-btn active" data-model="sir-model" id="btnModelSir">Klassisches SIR-Modell (Formel-basiert)</button>
+                <button class="main-tab-btn active" data-model="sir-model">Klassisches SIR-Modell (Formel-basiert)</button>
                 <div class="dropdown-content">
                     <button class="sub-tab-btn active" data-view="agent-view">Anschauung: Simulation</button>
                     <button class="sub-tab-btn" data-view="graph-view">Auswertung: Diagramm & Highlights</button>
@@ -105,7 +106,7 @@
             </div>
             
             <div class="tab-dropdown id-hidden" id="tabSpatialDropdown">
-                <button class="main-tab-btn" data-model="spatial-model" id="btnModelSpatial">Raum-Zeit-Modell (Agenten-basiert)</button>
+                <button class="main-tab-btn" data-model="spatial-model">Raum-Zeit-Modell (Agenten-basiert)</button>
                 <div class="dropdown-content">
                     <button class="sub-tab-btn" data-view="agent-view">Anschauung: Simulation</button>
                     <button class="sub-tab-btn" data-view="graph-view">Auswertung: Diagramm & Highlights</button>
@@ -117,7 +118,7 @@
 
         <div id="agent-view" class="view-content active">
             <div class="canvas-viewport">
-                <div class="canvas-container" id="canvasContainer">
+                <div class="canvas-container">
                     <canvas id="simulationCanvas"></canvas>
                 </div>
             </div>
@@ -177,11 +178,11 @@
         
         <h3 class="modal-peak-title">1. Infektions-Peak ("Flatten the Curve")</h3>
         <p>Der Peak stellt den Höchststand der gleichzeitig Erkrankten dar. Im Unterricht ist das der wichtigste Bezug zum Gesundheitssystem: Ist die Kurve zu steil, droht eine Überlastung der Krankenhäuser.</p>
-        <p><strong>Warum entsteht er dort?</strong> Zu Beginn infiziert eine kranke Person weit mehr als eine gesunde Person. Erst wenn das Verhältnis von gesunden Personen zu infektiösen Personen kippt, flacht die Kurve ab. Am mathematischen Peak infiziert jede kranke Person im Durchschnitt exakt eine weitere Person ($R_{eff} = 1$). Danach sinken die Zahlen.</p>
+        <p><strong>Warum entsteht er dort?</strong> Jede infizierte Person steckt im Durchschnitt R<sub>eff</sub> = R0 · S/N weitere Personen an. Am Anfang sind fast alle anfällig, deshalb ist R<sub>eff</sub> größer als 1 und die Kurve steigt. Mit jeder Ansteckung gibt es weniger Anfällige. Am Peak ist R<sub>eff</sub> = 1, danach sinkt die Zahl der Infizierten.</p>
 
         <h3 class="modal-herd-title">2. Schwelle zur Herdenimmunität</h3>
         <p>Herdenimmunität bedeutet, dass so viele Individuen in einer Population immun sind, dass sich ein Erreger nicht mehr epidemisch ausbreiten kann. Die ungeschützten Personen werden von der Gemeinschaft ("Herde") indirekt geschützt.</p>
-        <p><strong>Warum entsteht sie genau dort?</strong> Sobald die Zahl der anfälligen Personen unter den kritischen Schwellenwert fällt, reicht die Dichte an Kontakten nicht mehr aus, um die Ausbreitung aufrechtzuerhalten. Das ist der exakte Wendepunkt, an dem die Neuansteckungen dauerhaft abflauen.</p>
+        <p><strong>Warum liegt sie genau dort?</strong> Fällt der Anteil der Anfälligen unter 1/R0, steckt jede infizierte Person im Schnitt weniger als eine weitere an. Dafür muss der Anteil 1 − 1/R0 der Bevölkerung immun sein. Es gibt dann noch Ansteckungen, aber sie werden immer weniger.</p>
     </div>
 </div>
 
