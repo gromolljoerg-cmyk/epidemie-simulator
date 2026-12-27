@@ -334,6 +334,7 @@ function resetSimulation() {
     liveDataHistory = [];
     if (epicenterChart) { epicenterChart.destroy(); epicenterChart = null; }
     resetMathDashboard();
+    document.getElementById('chartHint').classList.remove('hidden');
     drawPlaceholder();
     showPreview();
 }
@@ -389,6 +390,7 @@ function initChart(theoryData) {
         label: simLabels[i], data: [], borderColor: simColors[i], borderWidth: 3, borderDash: [3, 3], pointRadius: 0, tension: 0.2, fill: false, order: 2
     }));
 
+    document.getElementById('chartHint').classList.add('hidden');
     epicenterChart = new Chart(chartCanvas, {
         type: 'line',
         data: { datasets: [...highlightDatasets, ...theoryDatasets, ...simDatasets] },
@@ -513,7 +515,7 @@ function loop(timestamp) {
     if (!simulationRunning) return;
     if (!lastTimestamp) lastTimestamp = timestamp;
     // Zeitpuffer: gleiches Tempo auf Bildschirmen mit 30, 60 oder 144 Hz
-    timeBuffer += Math.min(timestamp - lastTimestamp, 100);
+    timeBuffer += Math.min(timestamp - lastTimestamp, 3 * MS_PER_TICK);
     lastTimestamp = timestamp;
 
     let counts = null, finished = false;
