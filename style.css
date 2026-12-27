@@ -334,3 +334,5 @@ canvas { display: block; }
 .math-sym { font-family: 'Courier New', Courier, monospace; font-weight: bold; font-size: 1.1rem; color: #fff; }
 .math-desc { font-size: 0.75rem; color: #64748b; margin-top: 2px; }
 .math-val { font-size: 1.25rem; font-weight: 800; text-align: right; margin-top: -10px; color: #e2e8f0; }
+
+#chartHint { position: absolute; color: #94a3b8; }
